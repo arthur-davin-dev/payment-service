@@ -1,0 +1,9 @@
+.env*
+.git
+.idea
+.venv
+**/__pycache__
+.ruff_cache
+*.png
+http-client.private.env.json
+frontend

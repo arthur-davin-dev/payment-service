@@ -1,0 +1,111 @@
+@base = http://localhost:8000
+@bakong = {{base}}/api/bakong/v1
+
+### Health
+GET {{base}}/health
+
+### Create an expiring payment. Set the amount and currency for your account.
+POST {{base}}/api/payments
+Content-Type: application/json
+
+{"order_id":"DEMO-{{$uuid}}","amount":"0.01","currency":"USD","method":"BAKONG"}
+
+> {% client.global.set("paymentId", response.body.id); %}
+
+### Display the QR to scan with your banking app
+GET {{base}}/api/payments/{{paymentId}}/qr
+
+### Save QR and MD5 for the diagnostic requests below
+GET {{base}}/api/payments/{{paymentId}}/qr/data
+
+> {%
+    client.global.set("qr", response.body.qr_payload);
+    client.global.set("md5", response.body.qr_md5);
+%}
+
+### Verify after payment. This uses the Bakong quota.
+POST {{base}}/api/payments/{{paymentId}}/check
+
+### Read the saved result without contacting Bakong
+GET {{base}}/api/payments/{{paymentId}}
+
+### Replace these IDs with your payment IDs
+POST {{base}}/api/payments/check-batch
+Content-Type: application/json
+
+{"payment_ids":[1,2]}
+
+### Section A. Select individual requests only. Set bakongAdminKey in http-client.private.env.json.
+### 1. Renew the server token using the configured email
+POST {{bakong}}/renew_token
+X-Bakong-Admin-Key: {{bakongAdminKey}}
+
+### 2. Generate a bank app link
+POST {{bakong}}/generate_deeplink_by_qr
+X-Bakong-Admin-Key: {{bakongAdminKey}}
+Content-Type: application/json
+
+{"qr":"{{qr}}"}
+
+### 3. Check the KHQR MD5
+POST {{bakong}}/check_transaction_by_md5
+X-Bakong-Admin-Key: {{bakongAdminKey}}
+Content-Type: application/json
+
+{"md5":"{{md5}}"}
+
+> {%
+    if (response.body.data && response.body.data.hash) {
+        client.global.set("hash", response.body.data.hash);
+        client.global.set("shortHash", response.body.data.hash.slice(0, 8));
+    }
+%}
+
+### 4. Check the full transaction hash
+POST {{bakong}}/check_transaction_by_hash
+X-Bakong-Admin-Key: {{bakongAdminKey}}
+Content-Type: application/json
+
+{"hash":"{{hash}}"}
+
+### 5. Match the amount and currency to your transaction
+POST {{bakong}}/check_transaction_by_short_hash
+X-Bakong-Admin-Key: {{bakongAdminKey}}
+Content-Type: application/json
+
+{"hash":"{{shortHash}}","amount":0.01,"currency":"USD"}
+
+### 6. Replace the sample account ID
+POST {{bakong}}/check_bakong_account
+X-Bakong-Admin-Key: {{bakongAdminKey}}
+Content-Type: application/json
+
+{"accountId":"merchant@bank"}
+
+### 7. Replace with the provider instruction reference
+POST {{bakong}}/check_transaction_by_instruction_ref
+X-Bakong-Admin-Key: {{bakongAdminKey}}
+Content-Type: application/json
+
+{"instructionRef":"00001234"}
+
+### 8. Replace with the provider external reference
+POST {{bakong}}/check_transaction_by_external_ref
+X-Bakong-Admin-Key: {{bakongAdminKey}}
+Content-Type: application/json
+
+{"externalRef":"DEV123456ZTH"}
+
+### 9. Up to 50 MD5s
+POST {{bakong}}/check_transaction_by_md5_list
+X-Bakong-Admin-Key: {{bakongAdminKey}}
+Content-Type: application/json
+
+["{{md5}}"]
+
+### 10. Up to 50 transaction hashes
+POST {{bakong}}/check_transaction_by_hash_list
+X-Bakong-Admin-Key: {{bakongAdminKey}}
+Content-Type: application/json
+
+["{{hash}}"]
