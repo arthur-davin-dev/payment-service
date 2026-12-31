@@ -121,8 +121,26 @@ export function KhqrCard({ qr, payment }: { qr: string; payment: Checkout }) {
       active = false;
     };
   }, [qr, merchant_name, amount, currency]);
-  if (!merchant_name || failed)
-    return <p role="alert">Unable to display the KHQR card. Please refresh.</p>;
+  if (!merchant_name || failed) {
+    return (
+      <>
+        <p>
+          {amount} {currency}
+        </p>
+        <Image
+          className="qrimage"
+          unoptimized
+          width={500}
+          height={500}
+          alt="KHQR payment code"
+          src={qr}
+        />
+        <a className="save-qr" href={qr} download={`KHQR-${id}.png`}>
+          Download KHQR
+        </a>
+      </>
+    );
+  }
   if (!png) return <p role="status">Preparing KHQR card…</p>;
   return (
     <>

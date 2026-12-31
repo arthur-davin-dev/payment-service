@@ -1,22 +1,26 @@
 @base = http://localhost:8000
 @bakong = {{base}}/api/bakong/v1
+@token = {{accessToken}}
 
 ### Health
 GET {{base}}/health
 
-### Create an expiring payment. Set the amount and currency for your account.
+### Create a payment from a pending order. Amount comes from Order Service.
 POST {{base}}/api/payments
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
-{"order_id":"DEMO-{{$uuid}}","amount":"0.01","currency":"USD","method":"BAKONG"}
+{"order_id":"{{pendingOrderId}}","method":"BAKONG"}
 
 > {% client.global.set("paymentId", response.body.id); %}
 
 ### Display the QR to scan with your banking app
 GET {{base}}/api/payments/{{paymentId}}/qr
+Authorization: Bearer {{token}}
 
 ### Save QR and MD5 for the diagnostic requests below
 GET {{base}}/api/payments/{{paymentId}}/qr/data
+Authorization: Bearer {{token}}
 
 > {%
     client.global.set("qr", response.body.qr_payload);
@@ -25,12 +29,15 @@ GET {{base}}/api/payments/{{paymentId}}/qr/data
 
 ### Verify after payment. This uses the Bakong quota.
 POST {{base}}/api/payments/{{paymentId}}/check
+Authorization: Bearer {{token}}
 
 ### Read the saved result without contacting Bakong
 GET {{base}}/api/payments/{{paymentId}}
+Authorization: Bearer {{token}}
 
 ### Replace these IDs with your payment IDs
 POST {{base}}/api/payments/check-batch
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {"payment_ids":[1,2]}

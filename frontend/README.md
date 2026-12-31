@@ -8,7 +8,7 @@ See the [project README](../README.md) for the FastAPI, Stripe CLI and Bakong se
 2. Filter the action list by an endpoint name from the table. Select a `pending`, `fulfilled` or `rejected` action. **Action → meta → arg → originalArgs** contains the request input. **Action → payload** contains the result or API error.
 3. Expand **State → paymentApi → queries** for active status and QR requests, or **mutations** for the current checkout creation. Unused entries are removed when the component unmounts. Use the action history to inspect previous attempts.
 
-All four FastAPI requests are defined in [paymentApi.ts](src/store/paymentApi.ts). The Next.js proxy forwards them to FastAPI on port 8000.
+All four FastAPI requests are defined in [paymentApi.ts](src/store/paymentApi.ts). The Next.js route handlers proxy these requests to FastAPI on port 8000 and attach the IAM access token from the HttpOnly session cookie.
 
 | Endpoint filter | HTTP request | When to look |
 |---|---|---|
@@ -23,7 +23,13 @@ A quick check without a bank transfer is to select Bakong, find the payment ID i
 
 [StoreProvider.tsx](src/app/StoreProvider.tsx) creates a store for the checkout. [page.tsx](src/app/page.tsx) consumes the generated hooks, [payment.ts](src/app/payment.ts) holds the demo order and types, and [stripe-checkout.tsx](src/app/stripe-checkout.tsx) uses Stripe.js directly for card collection and confirmation. Card details stay out of Redux.
 
+## Part 3 storefront
+
+Open `/store` to sign in through IAM, read business catalog products, add them to the cart, load the matching Customer Service profile, and create an order through Order Service. Checkout sends only the order ID to FastAPI; FastAPI reads the trusted amount from Order Service. The session uses an HttpOnly cookie and a PKCE verifier. Configure the service URLs and OAuth client values in `.env.local` from `.env.example`.
+
 Use `npm run lint` and `npm run build` to check the frontend.
+
+Choose a payment method before starting a checkout. Reloading an order resumes its active attempt. Cancel an open Stripe session before selecting another mode or Bakong. A Bakong attempt remains active until a bank lookup confirms payment or checks the expired QR.
 
 ## Bakong KHQR card
 

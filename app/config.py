@@ -20,6 +20,14 @@ class Settings(BaseSettings):
     stripe_webhook_secret: SecretStr = SecretStr("")
     checkout_url: str = "http://localhost:3000"
 
+    iam_issuer: str = "http://localhost:9000"
+    iam_jwks_url: str = ""
+    iam_audience: str = ""
+    order_service_url: str = "http://localhost:8081"
+    customer_service_url: str = "http://localhost:8083"
+    spring_service_timeout_seconds: float = Field(default=8, gt=0)
+    order_payment_callback_key: SecretStr = SecretStr("")
+
     bakong_base_url: str = "https://api-bakong.nbc.gov.kh"
     bakong_email: str = Field(default="", max_length=30)
     bakong_token: str = Field(

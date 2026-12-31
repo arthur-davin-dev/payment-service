@@ -20,8 +20,11 @@ services:
       - .env
     environment:
       DATABASE_URL: postgresql+asyncpg://payment:payment@postgres:5432/payment
+      IAM_JWKS_URL: ${IAM_JWKS_URL:-http://host.docker.internal:9000/oauth2/jwks}
     ports:
       - "8000:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy

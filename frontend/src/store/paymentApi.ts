@@ -3,8 +3,6 @@ import type { Checkout, Method, Mode, Payment } from "@/app/payment";
 
 type CreatePaymentRequest = {
   order_id: string;
-  amount: string;
-  currency: "USD" | "KHR";
   method: Method;
   ui_mode: Mode;
 };
@@ -30,6 +28,14 @@ export const paymentApi = createApi({
       query: (body) => ({ url: "", method: "POST", body }),
     }),
 
+    getActiveCheckout: build.query<Checkout | null, string>({
+      query: (order) => `/orders/${encodeURIComponent(order)}/active`,
+    }),
+
+    cancelPayment: build.mutation<Payment, number>({
+      query: (id) => ({ url: `/${id}/cancel`, method: "POST" }),
+    }),
+
     getPayment: build.query<Payment, number>({
       query: (id) => `/${id}`,
     }),
@@ -46,7 +52,9 @@ export const paymentApi = createApi({
 });
 
 export const {
+  useCancelPaymentMutation,
   useCreatePaymentMutation,
+  useGetActiveCheckoutQuery,
   useGetPaymentQuery,
   useGetPaymentQrQuery,
   useCheckBakongQuery,

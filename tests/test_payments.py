@@ -4,14 +4,17 @@ import shutil
 import subprocess
 import unittest
 from datetime import UTC, datetime, timedelta
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.schema import CreateSchema, DropSchema
 
+from app.clients.ecommerce import EcommerceServiceError, OrderNotAccessible
 from app.database import reserve_bakong_request
+from app.main import app
 from app.models import Base, Payment
+from app.services.payments import sync_paid_orders
 from tests.test_bakong import HASH, TRANSFER, MockAPI, reply
 
 
@@ -41,6 +44,16 @@ class DatabaseTestCase(MockAPI):
         self.enterContext(patch("app.database.SessionLocal", self.sessions))
         self.client._reserve_request = reserve_bakong_request
         self.enterContext(patch("app.routers.payments.get_settings", return_value=self.settings))
+        self.api.headers["Authorization"] = "Bearer test-customer"
+        self.enterContext(patch(
+            "app.dependencies.verify_access_token", return_value={"sub": "demo-customer"}
+        ))
+        self.ecommerce = AsyncMock()
+        self.ecommerce.get_order.return_value = {
+            "orderStatus": "PENDING", "price": {"amount": "1.00"}, "currency": "USD"
+        }
+        self.enterContext(patch.object(app.state, "ecommerce_client", self.ecommerce, create=True))
+
 
 
 class PaymentTests(DatabaseTestCase):
@@ -111,8 +124,49 @@ class PaymentTests(DatabaseTestCase):
         async with self.sessions.begin() as session:
             row = await session.get(Payment, payment)
             row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        self.assertEqual((await self.api.post(url)).json()["status"], "PENDING")
+        async with self.sessions.begin() as session:
+            row = await session.get(Payment, payment)
+            row.last_checked_at = None
+        self.replies.append(reply(error=1))
         self.assertEqual((await self.api.post(url)).json()["status"], "EXPIRED")
-        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(len(self.calls), 2)
+
+    async def test_order_total_auth_and_duplicate_attempts(self):
+        order_id = str(uuid4())
+        body = {"order_id": order_id, "method": "BAKONG"}
+        anonymous = await self.api.post(
+            "/api/payments", json=body, headers={"Authorization": ""}
+        )
+        self.assertEqual(anonymous.status_code, 401)
+        tampered = await self.api.post("/api/payments", json=body | {"amount": "0.01"})
+        self.assertEqual(tampered.status_code, 422)
+        responses = await asyncio.gather(
+            self.api.post("/api/payments", json=body),
+            self.api.post("/api/payments", json=body | {"order_id": order_id.upper()}),
+        )
+        self.assertEqual(sorted(response.status_code for response in responses), [201, 409])
+        active = await self.api.get(f"/api/payments/orders/{order_id}/active")
+        self.assertEqual(active.json()["amount"], "1.00")
+        self.ecommerce.get_order.side_effect = OrderNotAccessible
+        self.assertEqual((await self.api.get(f"/api/payments/{active.json()['id']}")).status_code, 404)
+
+    async def test_bakong_confirmation_after_qr_expiry_and_order_sync_retry(self):
+        payment = await self.create()
+        async with self.sessions.begin() as session:
+            row = await session.get(Payment, payment)
+            row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        url = f"/api/payments/{payment}"
+        self.assertEqual((await self.api.get(url + "/qr")).status_code, 410)
+        self.replies.append(reply(TRANSFER))
+        self.ecommerce.mark_order_paid.side_effect = EcommerceServiceError("temporarily unavailable")
+        paid = (await self.api.post(url + "/check")).json()
+        self.assertEqual(paid["status"], "PAID")
+        self.assertIsNone(paid["order_synced_at"])
+        self.ecommerce.mark_order_paid.side_effect = None
+        async with self.sessions() as session:
+            await sync_paid_orders(session, self.ecommerce)
+        self.assertIsNotNone((await self.api.get(url)).json()["order_synced_at"])
 
     async def test_batch_matches_md5(self):
         ids = [await self.create() for _ in range(3)]

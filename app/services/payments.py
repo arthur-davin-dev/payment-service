@@ -1,9 +1,13 @@
+import asyncio
+import logging
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.bakong import BakongClient, BakongError
+from app.clients.ecommerce import EcommerceClient, EcommerceServiceError
+from app.database import SessionLocal
 from app.config import get_settings
 from app.models import Payment, PaymentMethod, PaymentStatus
 from app.schemas.bakong import Md5Result, Transaction
@@ -15,12 +19,38 @@ class PaymentNotFound(Exception):
     pass
 
 
+class PaymentConflict(Exception):
+    pass
+
+
+async def active_payment(session: AsyncSession, order_id: str, *, lock: bool = False):
+    query = select(Payment).where(
+        Payment.order_id == order_id,
+        Payment.status.in_([PaymentStatus.PENDING, PaymentStatus.PAID]),
+    ).order_by((Payment.status == PaymentStatus.PAID).desc(), Payment.id.desc()).limit(1)
+    if lock:
+        query = query.with_for_update()
+    return await session.scalar(query)
+
+
+async def lock_order_payment_slot(session: AsyncSession, order_id: str) -> None:
+    """Serialize payment creation for one order across API workers."""
+    if session.get_bind().dialect.name == "postgresql":
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:order_id, 0))"),
+            {"order_id": order_id},
+        )
+
+
 async def create_payment(session: AsyncSession, request: CreatePaymentRequest) -> Payment:
     settings = get_settings()
+    if request.amount is None:
+        raise ValueError("Trusted order total is required")
+    await lock_order_payment_slot(session, request.order_id)
+    if await active_payment(session, request.order_id, lock=True) is not None:
+        raise PaymentConflict("This order already has an active or paid payment")
     currency = request.currency.upper()
 
-    if request.method.upper() != PaymentMethod.BAKONG:
-        raise ValueError("Payment method must be BAKONG or STRIPE")
     if currency not in CURRENCY_CODES:
         raise ValueError("Bakong KHQR supports USD or KHR")
     if not settings.bakong_account_id:
@@ -60,18 +90,10 @@ async def create_payment(session: AsyncSession, request: CreatePaymentRequest) -
 
 
 async def get_payment(payment_id: int, session: AsyncSession) -> Payment:
-    payment = await session.get(Payment, payment_id, with_for_update=True)
+    payment = await session.get(Payment, payment_id)
     if payment is None:
         raise PaymentNotFound
-
-    _expire_payment(payment, datetime.now(UTC))
-    await session.commit()
     return payment
-
-
-def _expire_payment(payment: Payment, now: datetime) -> None:
-    if payment.status == PaymentStatus.PENDING and payment.expires_at and now >= payment.expires_at:
-        payment.status = PaymentStatus.EXPIRED
 
 
 def _apply_transaction(payment: Payment, transaction: Transaction, receiver: str) -> None:
@@ -132,7 +154,6 @@ def _claim_due_payments(
         if payment.method != PaymentMethod.BAKONG or not payment.qr_md5:
             raise ValueError("Payment is not a Bakong KHQR payment")
 
-        _expire_payment(payment, now)
         if payment.status != PaymentStatus.PENDING:
             continue
         if payment.last_checked_at and now - payment.last_checked_at < interval:
@@ -144,14 +165,18 @@ def _claim_due_payments(
 
 
 async def check_bakong_payments(
-    session: AsyncSession, ids: list[int], client: BakongClient
+    session: AsyncSession,
+    ids: list[int],
+    client: BakongClient,
+    ecommerce: EcommerceClient | None = None,
 ) -> list[Payment]:
     if len(set(ids)) != len(ids):
         raise ValueError("Payment IDs must be unique")
 
     payments = await _lock_payments(session, ids)
     interval = timedelta(seconds=client.settings.bakong_poll_interval_seconds)
-    due = _claim_due_payments(payments, datetime.now(UTC), interval)
+    checked_at = datetime.now(UTC)
+    due = _claim_due_payments(payments, checked_at, interval)
 
     # Save the polling interval and release row locks before calling Bakong.
     await session.commit()
@@ -162,8 +187,8 @@ async def check_bakong_payments(
     payments = await _lock_payments(session, ids)
     for payment in payments:
         digest = due.get(payment.id)
-        # A status read can expire a QR while its payment check is in flight.
-        if not digest or payment.status not in (PaymentStatus.PENDING, PaymentStatus.EXPIRED):
+        if (not digest or payment.status != PaymentStatus.PENDING
+                or payment.last_checked_at != checked_at):
             continue
         result = results[digest]
         if result.status == "SUCCESS":
@@ -172,8 +197,40 @@ async def check_bakong_payments(
             _apply_transaction(payment, result.data, client.settings.bakong_account_id)
         elif result.status in ("FAILED", "STATIC_QR"):
             payment.status = PaymentStatus.FAILED
-        else:
-            _expire_payment(payment, datetime.now(UTC))
+        elif payment.expires_at and checked_at >= payment.expires_at:
+            payment.status = PaymentStatus.EXPIRED
 
+    # Check unique transaction references before any Order Service callback.
     await session.commit()
+    if ecommerce is not None:
+        await sync_paid_orders(session, ecommerce, ids=ids)
     return payments
+
+
+async def sync_paid_orders(
+    session: AsyncSession, ecommerce: EcommerceClient, *, ids: list[int] | None = None
+) -> None:
+    query = select(Payment).where(
+        Payment.status == PaymentStatus.PAID, Payment.order_synced_at.is_(None)
+    ).order_by(Payment.updated_at, Payment.id).limit(20).with_for_update(skip_locked=True)
+    if ids is not None:
+        query = query.where(Payment.id.in_(ids))
+    callback_key = get_settings().order_payment_callback_key.get_secret_value()
+    for payment in await session.scalars(query):
+        try:
+            await ecommerce.mark_order_paid(payment.order_id, callback_key)
+        except EcommerceServiceError:
+            logging.getLogger(__name__).warning("Order update pending for payment %s", payment.id)
+        else:
+            payment.order_synced_at = datetime.now(UTC)
+    await session.commit()
+
+
+async def retry_order_updates(ecommerce: EcommerceClient) -> None:
+    while True:
+        await asyncio.sleep(10)
+        try:
+            async with SessionLocal() as session:
+                await sync_paid_orders(session, ecommerce)
+        except Exception:
+            logging.getLogger(__name__).exception("Could not retry pending order updates")

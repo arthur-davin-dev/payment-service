@@ -6,3 +6,4 @@ sqlalchemy[asyncio]>=2.0.0
 asyncpg>=0.29.0
 qrcode[pil]>=7.4.2
 stripe>=17.2,<18
+PyJWT[crypto]>=2.8

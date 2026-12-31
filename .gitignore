@@ -7,3 +7,6 @@ __pycache__/
 .ruff_cache/
 payment.png
 http-client.private.env.json
+*.egg-info/
+tests
+test_main.http

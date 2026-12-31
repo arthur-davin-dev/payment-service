@@ -4,23 +4,27 @@ import json
 import time
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
+from uuid import uuid4
 
 from pydantic import SecretStr
 
-from app.clients.stripe import CheckoutSession, StripeClient
+from app.clients.stripe import CheckoutSession, StripeClient, StripeUnavailable
 from tests.test_payments import DatabaseTestCase
 
 
 class StripeTests(DatabaseTestCase):
     async def asyncSetUp(self):
         await super().asyncSetUp()
+        self.order_id = str(uuid4())
+        self.ecommerce.get_order.return_value["price"]["amount"] = "1.23"
         self.settings.enable_stripe = True
         self.settings.stripe_secret_key = SecretStr("sk_test_dummy")
         self.settings.stripe_publishable_key = "pk_test_dummy"
         self.settings.stripe_webhook_secret = SecretStr("whsec_dummy")
         self.enterContext(patch("app.services.stripe.get_settings", return_value=self.settings))
 
-    async def checkout(self, mode="elements"):
+    async def checkout(self, mode="elements", *, order_id=None):
+        order_id = order_id or self.order_id
         hosted = mode == "hosted_page"
         checkout = CheckoutSession(
             id=f"cs_test_{mode}",
@@ -31,7 +35,7 @@ class StripeTests(DatabaseTestCase):
         with patch.object(StripeClient, "create_session", return_value=checkout) as create:
             response = await self.api.post(
                 "/api/payments",
-                json={"method": "STRIPE", "order_id": "demo", "amount": "1.23", "ui_mode": mode},
+                json={"method": "STRIPE", "order_id": order_id, "amount": "1.23", "ui_mode": mode},
             )
             self.assertEqual(response.status_code, 201, response.text)
             self.assertEqual(create.await_args.kwargs["ui_mode"], mode)
@@ -46,7 +50,7 @@ class StripeTests(DatabaseTestCase):
             "object": "checkout.session",
             "id": checkout.id,
             "mode": "payment",
-            "metadata": {"payment_id": str(self.id), "order_id": "demo"},
+            "metadata": {"payment_id": str(self.id), "order_id": order_id},
             "client_reference_id": str(self.id),
             "currency": "usd",
             "amount_total": 123,
@@ -87,8 +91,42 @@ class StripeTests(DatabaseTestCase):
     async def test_checkout_modes(self):
         for mode in ("elements", "form", "embedded_page", "hosted_page"):
             with self.subTest(mode=mode):
-                await self.checkout(mode)
+                await self.checkout(mode, order_id=str(uuid4()))
                 self.assertEqual(await self.status(), "PENDING")
+
+    async def test_cancel_before_switching_methods(self):
+        await self.checkout()
+        self.assertEqual((await self.api.post(
+            "/api/payments", json={"method": "BAKONG", "order_id": self.order_id}
+        )).status_code, 409)
+        session = CheckoutSession(
+            id=self.session["id"], expires_at=datetime.now(UTC), status="complete"
+        )
+        with patch.object(StripeClient, "expire_session", return_value=session) as expire:
+            self.assertEqual((await self.api.post(f"/api/payments/{self.id}/cancel")).status_code, 409)
+            self.assertEqual(await self.status(), "PENDING")
+            expire.return_value = session.model_copy(update={"status": "expired"})
+            self.assertEqual((await self.api.post(f"/api/payments/{self.id}/cancel")).status_code, 200)
+        self.assertEqual(await self.status(), "EXPIRED")
+        self.assertEqual((await self.api.post(
+            "/api/payments", json={"method": "BAKONG", "order_id": self.order_id}
+        )).status_code, 201)
+
+    async def test_resume_after_ambiguous_create_failure(self):
+        checkout = CheckoutSession(
+            id="cs_recovered", expires_at=datetime.now(UTC) + timedelta(hours=1),
+            client_secret="browser_only", ui_mode="elements"
+        )
+        body = {"method": "STRIPE", "order_id": self.order_id}
+        with patch.object(StripeClient, "create_session", side_effect=[StripeUnavailable(), checkout]) as create:
+            self.assertEqual((await self.api.post("/api/payments", json=body)).status_code, 503)
+            first_id = create.await_args.kwargs["payment_id"]
+            active = (await self.api.get(f"/api/payments/orders/{self.order_id}/active")).json()
+            self.assertEqual(active["id"], first_id)
+            resumed = await self.api.post("/api/payments", json=body)
+            self.assertEqual(resumed.status_code, 201, resumed.text)
+            self.assertEqual(resumed.json()["id"], first_id)
+            self.assertEqual(create.await_args.kwargs["payment_id"], first_id)
 
     async def test_signature_replay_and_delayed_payment(self):
         await self.checkout()

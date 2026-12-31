@@ -16,6 +16,7 @@ export type Payment = {
   transaction_reference: string | null;
   status: "PENDING" | "PAID" | "FAILED" | "EXPIRED";
   expires_at: string | null;
+  order_synced_at: string | null;
 };
 
 export type Checkout = Payment & {
@@ -26,12 +27,7 @@ export type Checkout = Payment & {
   checkout_url?: string | null;
 };
 
-export const items = [
-  { title: "Solar Drift", artist: "Elio Vega", price: 0.00, cover: "sun" },
-  { title: "Night Swim", artist: "Mira Vale", price: 0.01, cover: "wave" },
-];
-export const subtotal = items.reduce((sum, item) => sum + item.price, 0);
-export const shipping = 0;
-export const total = subtotal + shipping;
-export const money = (amount: number | string) =>
-  "$" + Number(amount).toFixed(2);
+export const money = (amount: number | string, currency = "USD") =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency }).format(
+    Number(amount),
+  );
