@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import { Storefront } from "@/components/store/Storefront";
 
 export const metadata: Metadata = {
-  title: "Store · Side A Records",
-  description: "Browse records from the Side A Records listening room.",
+  title: "Store · Kitchen Cafe & Resto",
+  description: "Browse the Kitchen Cafe & Resto storefront.",
 };
 
 export default function StorePage() {

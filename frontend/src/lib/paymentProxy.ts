@@ -13,7 +13,9 @@ export async function proxyPayment(request: Request, path: string) {
     const response = await fetch(new URL(path, backend), {
       method: request.method,
       headers,
-      body: request.method === "POST" ? await request.text() : undefined,
+      ...(request.method === "PUT"
+        ? { body: request.body, duplex: "half" as const }
+        : { body: request.method === "POST" ? await request.text() : undefined }),
       cache: "no-store",
       redirect: "error",
       signal: AbortSignal.timeout(30000),
@@ -24,6 +26,7 @@ export async function proxyPayment(request: Request, path: string) {
         "Content-Type":
           response.headers.get("Content-Type") ?? "application/json",
         "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
       },
     });
   } catch {

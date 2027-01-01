@@ -4,8 +4,11 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
+import { Dialog } from "@base-ui/react/dialog";
 import {
+  ArrowLeft,
   ArrowRight,
+  LogOut,
   Minus,
   Plus,
   ShoppingBag,
@@ -17,6 +20,8 @@ import {
   normalizeProduct,
   type StoreProduct,
 } from "@/app/store/catalog";
+import { StoreLogo } from "@/components/StoreLogo";
+import { AccountAvatar } from "./AccountAvatar";
 import { ProductCard } from "./ProductCard";
 
 type CartLine = { product: StoreProduct; quantity: number };
@@ -169,6 +174,10 @@ export function Storefront() {
   }
 
   function changeQuantity(productId: string, delta: number) {
+    if (itemCount === 1 && delta < 0) {
+      setCheckoutOpen(false);
+      setCheckoutError("");
+    }
     setCart((current) => {
       const line = current[productId];
       if (!line) return current;
@@ -282,27 +291,21 @@ export function Storefront() {
     }
   }
 
-  async function logout() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    setSignedIn(false);
-    setAccount(null);
-    setNeedsProfile(false);
-    setContact({ givenName: "", familyName: "", phoneNumber: "" });
-  }
-
   return (
-    <>
+    <Dialog.Root open={cartOpen} onOpenChange={setCartOpen}>
       <header className="store-header">
         <div className="store-nav">
-          <Link className="brand" href="/">
-            Side A <span>Records</span>
-          </Link>
+          <StoreLogo />
           <nav aria-label="Store navigation">
             {signedIn ? (
               <>
                 <Link className="nav-account" href="/profile">
-                  <UserRound size={17} />
-                  <span>
+                  <AccountAvatar
+                    size={28}
+                    fallback={<UserRound size={15} />}
+                    pictureUrl={account?.pictureUrl}
+                  />
+                  <span className="nav-account-name">
                     {account?.name ||
                       [account?.givenName, account?.familyName]
                         .filter(Boolean)
@@ -311,24 +314,21 @@ export function Storefront() {
                       "Profile"}
                   </span>
                 </Link>
-                <button className="nav-signout" type="button" onClick={logout}>
-                  Sign out
-                </button>
+                <form action="/api/auth/logout" method="post">
+                  <button className="nav-signout" type="submit">
+                    <LogOut size={16} aria-hidden="true" />
+                    Sign out
+                  </button>
+                </form>
               </>
             ) : (
               <a className="nav-account" href="/api/auth/login">
                 Sign in
               </a>
             )}
-            <button
-              className="cart-toggle"
-              type="button"
-              aria-expanded={cartOpen}
-              aria-controls="store-cart"
-              onClick={() => setCartOpen((open) => !open)}
-            >
+            <Dialog.Trigger className="cart-toggle">
               <ShoppingBag size={18} /> Cart <b>{itemCount}</b>
-            </button>
+            </Dialog.Trigger>
           </nav>
         </div>
       </header>
@@ -337,7 +337,7 @@ export function Storefront() {
         <section className="store-hero">
           <p className="eyebrow">A small record shop</p>
           <h1>Find your next side A.</h1>
-          <p>
+          <p className="store-hero-description">
             Independent sounds for slow mornings, long drives, and everything in
             between.
           </p>
@@ -350,7 +350,9 @@ export function Storefront() {
           <div className="catalog-heading">
             <div>
               <p className="eyebrow">The listening room</p>
-              <h2 id="catalog-title">Featured records</h2>
+              <h2 id="catalog-title" tabIndex={-1}>
+                Featured records
+              </h2>
             </div>
             <span>{products.length} records</span>
           </div>
@@ -379,212 +381,231 @@ export function Storefront() {
         </section>
       </main>
 
-      {cartOpen && (
-        <>
-          <button
-            className="cart-scrim"
-            type="button"
-            aria-label="Close cart"
-            onClick={() => setCartOpen(false)}
-          />
-          <aside
-            className="cart-panel"
-            id="store-cart"
-            aria-label="Shopping cart"
-          >
-            <div className="cart-panel-heading">
-              <div>
-                <p className="eyebrow">Your picks</p>
-                <h2>Shopping cart</h2>
-              </div>
-              <button
-                className="cart-close"
-                type="button"
-                aria-label="Close cart"
-                onClick={() => setCartOpen(false)}
-              >
-                <X size={20} />
-              </button>
+      <Dialog.Portal>
+        <Dialog.Backdrop className="cart-scrim" />
+        <Dialog.Popup className="cart-panel" aria-modal="true">
+          <div className="cart-panel-heading">
+            <div>
+              <Dialog.Title className="cart-title">Shopping cart</Dialog.Title>
+              {itemCount > 0 && (
+                <p className="cart-count" aria-live="polite">
+                  {itemCount} {itemCount === 1 ? "item" : "items"}
+                </p>
+              )}
             </div>
-            {!lines.length ? (
-              <p className="cart-empty">
-                Your cart is empty. Add a record to get started.
-              </p>
-            ) : (
-              <div className="cart-lines">
-                {lines.map(({ product, quantity }) => (
-                  <div className="cart-line" key={product.id}>
-                    <div className="cart-art">
-                      <Image src={product.image} alt="" fill sizes="58px" />
-                    </div>
-                    <div className="cart-line-copy">
-                      <strong>{product.title}</strong>
-                      <span>
-                        {formatPrice(product.price, product.currency)}
-                      </span>
-                      <div
-                        className="quantity-control"
-                        aria-label={`${product.title} quantity`}
-                      >
-                        <button
-                          type="button"
-                          aria-label={`Remove one ${product.title}`}
-                          onClick={() => changeQuantity(product.id, -1)}
-                        >
-                          <Minus size={14} />
-                        </button>
-                        <span>{quantity}</span>
-                        <button
-                          type="button"
-                          aria-label={`Add one ${product.title}`}
-                          onClick={() => changeQuantity(product.id, 1)}
-                        >
-                          <Plus size={14} />
-                        </button>
-                      </div>
-                    </div>
-                    <strong className="cart-line-total">
-                      {formatPrice(product.price * quantity, product.currency)}
-                    </strong>
-                  </div>
-                ))}
-              </div>
-            )}
-            <div className="cart-summary">
-              <div>
-                <span>
-                  Subtotal · {itemCount} {itemCount === 1 ? "item" : "items"}
+            <Dialog.Close className="cart-close" aria-label="Close cart">
+              <X size={20} />
+            </Dialog.Close>
+          </div>
+
+          {!lines.length ? (
+            <div className="cart-panel-body cart-empty">
+              <div className="cart-empty-content">
+                <span className="cart-empty-icon" aria-hidden="true">
+                  <ShoppingBag size={34} strokeWidth={1.5} />
                 </span>
-                <strong>{formatPrice(subtotal, currency)}</strong>
+                <Dialog.Description render={<h3 />}>
+                  Your cart is empty
+                </Dialog.Description>
+                <Dialog.Close
+                  render={<a href="#catalog-title" />}
+                  nativeButton={false}
+                  className="cart-checkout"
+                >
+                  Browse the collection <ArrowRight size={17} />
+                </Dialog.Close>
               </div>
-              {checkoutOpen && (
-                <form className="address-form" onSubmit={placeOrder}>
-                  {needsProfile && (
-                    <>
-                      <p role="status">
-                        Set up your customer profile to continue. You only need
-                        to do this once.
-                      </p>
-                      <label>
-                        First name
-                        <input
-                          autoFocus
-                          autoComplete="given-name"
-                          maxLength={100}
-                          required
-                          value={contact.givenName}
-                          onChange={(event) =>
-                            setContact({
-                              ...contact,
-                              givenName: event.target.value,
-                            })
-                          }
-                        />
-                      </label>
-                      <label>
-                        Last name
-                        <input
-                          autoComplete="family-name"
-                          maxLength={100}
-                          required
-                          value={contact.familyName}
-                          onChange={(event) =>
-                            setContact({
-                              ...contact,
-                              familyName: event.target.value,
-                            })
-                          }
-                        />
-                      </label>
-                      <label>
-                        Phone number
-                        <input
-                          type="tel"
-                          autoComplete="tel"
-                          maxLength={24}
-                          required
-                          value={contact.phoneNumber}
-                          onChange={(event) =>
-                            setContact({
-                              ...contact,
-                              phoneNumber: event.target.value,
-                            })
-                          }
-                        />
-                      </label>
-                    </>
-                  )}
-                  <label>
-                    Delivery street
-                    <input
-                      required
-                      value={street}
-                      onChange={(event) => setStreet(event.target.value)}
-                    />
-                  </label>
-                  <label>
-                    City
-                    <input
-                      required
-                      value={city}
-                      onChange={(event) => setCity(event.target.value)}
-                    />
-                  </label>
-                  <label>
-                    Postal code
-                    <input
-                      required
-                      value={postalCode}
-                      onChange={(event) => setPostalCode(event.target.value)}
-                    />
-                  </label>
-                  {checkoutError && <p role="alert">{checkoutError}</p>}
-                  {signedIn ? (
-                    <button
-                      className="cart-checkout"
-                      type="submit"
-                      disabled={busy}
-                    >
-                      {busy
-                        ? "Preparing payment…"
-                        : needsProfile
-                          ? "Save profile and continue to payment"
-                          : "Continue to payment"}{" "}
-                      <ArrowRight size={17} />
-                    </button>
-                  ) : (
-                    <a className="cart-checkout" href="/api/auth/login">
-                      Sign in again <ArrowRight size={17} />
-                    </a>
-                  )}
-                </form>
-              )}
-              {!checkoutOpen && (
-                <>
-                  <p>
-                    Order Service checks each product price and calculates the
-                    trusted total.
-                  </p>
-                  {signedIn ? (
-                    <button
-                      className="cart-checkout"
-                      type="button"
-                      disabled={!lines.length}
-                      onClick={() => setCheckoutOpen(true)}
-                    >
-                      Continue to checkout <ArrowRight size={17} />
-                    </button>
-                  ) : (
-                    <a className="cart-checkout" href="/api/auth/login">
-                      Sign in to checkout <ArrowRight size={17} />
-                    </a>
-                  )}
-                </>
-              )}
             </div>
-          </aside>
-        </>
-      )}
-    </>
+          ) : (
+            <>
+              <div className="cart-panel-body">
+                {checkoutOpen ? (
+                  <form
+                    id="cart-address-form"
+                    className="address-form"
+                    onSubmit={placeOrder}
+                  >
+                    <button
+                      className="cart-back"
+                      type="button"
+                      onClick={() => setCheckoutOpen(false)}
+                    >
+                      <ArrowLeft size={16} /> Back to cart
+                    </button>
+                    <h3>Delivery details</h3>
+                    {needsProfile && (
+                      <>
+                        <p role="status">
+                          Set up your customer profile to continue.
+                        </p>
+                        <label>
+                          First name
+                          <input
+                            autoFocus
+                            autoComplete="given-name"
+                            maxLength={100}
+                            required
+                            value={contact.givenName}
+                            onChange={(event) =>
+                              setContact({
+                                ...contact,
+                                givenName: event.target.value,
+                              })
+                            }
+                          />
+                        </label>
+                        <label>
+                          Last name
+                          <input
+                            autoComplete="family-name"
+                            maxLength={100}
+                            required
+                            value={contact.familyName}
+                            onChange={(event) =>
+                              setContact({
+                                ...contact,
+                                familyName: event.target.value,
+                              })
+                            }
+                          />
+                        </label>
+                        <label>
+                          Phone number
+                          <input
+                            type="tel"
+                            autoComplete="tel"
+                            maxLength={24}
+                            required
+                            value={contact.phoneNumber}
+                            onChange={(event) =>
+                              setContact({
+                                ...contact,
+                                phoneNumber: event.target.value,
+                              })
+                            }
+                          />
+                        </label>
+                      </>
+                    )}
+                    <label>
+                      Street address
+                      <input
+                        autoFocus={!needsProfile}
+                        autoComplete="address-line1"
+                        required
+                        value={street}
+                        onChange={(event) => setStreet(event.target.value)}
+                      />
+                    </label>
+                    <div className="address-locality">
+                      <label>
+                        City
+                        <input
+                          autoComplete="address-level2"
+                          required
+                          value={city}
+                          onChange={(event) => setCity(event.target.value)}
+                        />
+                      </label>
+                      <label>
+                        Postal code
+                        <input
+                          autoComplete="postal-code"
+                          required
+                          value={postalCode}
+                          onChange={(event) => setPostalCode(event.target.value)}
+                        />
+                      </label>
+                    </div>
+                    {checkoutError && <p role="alert">{checkoutError}</p>}
+                  </form>
+                ) : (
+                  <ul className="cart-lines">
+                    {lines.map(({ product, quantity }) => (
+                      <li className="cart-line" key={product.id}>
+                        <div className="cart-art">
+                          <Image src={product.image} alt="" fill sizes="64px" />
+                        </div>
+                        <div className="cart-line-copy">
+                          <h3>{product.title}</h3>
+                          <div
+                            className="quantity-control"
+                            role="group"
+                            aria-label={`${product.title} quantity`}
+                          >
+                            <button
+                              type="button"
+                              aria-label={`Remove one ${product.title}`}
+                              onClick={() => changeQuantity(product.id, -1)}
+                            >
+                              <Minus size={14} />
+                            </button>
+                            <span>{quantity}</span>
+                            <button
+                              type="button"
+                              aria-label={`Add one ${product.title}`}
+                              onClick={() => changeQuantity(product.id, 1)}
+                            >
+                              <Plus size={14} />
+                            </button>
+                          </div>
+                        </div>
+                        <div className="cart-line-price">
+                          <strong>
+                            {formatPrice(
+                              product.price * quantity,
+                              product.currency,
+                            )}
+                          </strong>
+                          {quantity > 1 && (
+                            <small>
+                              {formatPrice(product.price, product.currency)} each
+                            </small>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <div className="cart-summary">
+                <div className="cart-subtotal">
+                  <span>Subtotal</span>
+                  <strong>{formatPrice(subtotal, currency)}</strong>
+                </div>
+                {!signedIn ? (
+                  <a className="cart-checkout" href="/api/auth/login">
+                    {checkoutOpen ? "Sign in again" : "Sign in to checkout"}
+                    <ArrowRight size={17} />
+                  </a>
+                ) : checkoutOpen ? (
+                  <button
+                    className="cart-checkout"
+                    type="submit"
+                    form="cart-address-form"
+                    disabled={busy}
+                  >
+                    {busy
+                      ? "Preparing payment…"
+                      : needsProfile
+                        ? "Save profile and continue to payment"
+                        : "Continue to payment"}
+                    <ArrowRight size={17} />
+                  </button>
+                ) : (
+                  <button
+                    className="cart-checkout"
+                    type="button"
+                    onClick={() => setCheckoutOpen(true)}
+                  >
+                    Continue to checkout <ArrowRight size={17} />
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

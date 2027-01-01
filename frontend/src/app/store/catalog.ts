@@ -44,7 +44,7 @@ export function normalizeProduct(
   return {
     id,
     title,
-    artist: String(row.artist ?? row.brand ?? "Side A Records"),
+    artist: String(row.artist ?? row.brand ?? "Kitchen Cafe & Resto"),
     description: String(
       row.description ?? "Details from the Business Service catalog.",
     ),

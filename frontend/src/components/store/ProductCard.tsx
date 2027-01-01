@@ -16,7 +16,7 @@ export function ProductCard({
           src={product.image}
           alt={`${product.title} product photo`}
           fill
-          sizes="(max-width: 640px) 50vw, (max-width: 930px) 50vw, 25vw"
+          sizes="(max-width: 760px) 50vw, (max-width: 1050px) 33vw, (max-width: 1280px) 25vw, 280px"
           className="product-preview-image"
         />
       </div>

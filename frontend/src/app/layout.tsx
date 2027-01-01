@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Checkout · Side A Records",
-  description: "Pay for your vinyl order with Stripe or Bakong KHQR.",
-  icons: { icon: "/record.svg" },
+  title: "Kitchen Cafe & Resto",
+  description: "Shop Kitchen Cafe & Resto and pay with Stripe or Bakong KHQR.",
+  icons: { icon: { url: "/logo.png", type: "image/png" } },
   referrer: "no-referrer",
 };
 

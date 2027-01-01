@@ -15,6 +15,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import StoreProvider from "./StoreProvider";
+import { StoreLogo } from "@/components/StoreLogo";
 import { Storefront } from "@/components/store/Storefront";
 import { StripeCheckout } from "./stripe-checkout";
 import {
@@ -103,17 +104,20 @@ function Result({
     data: payment,
     isError,
     error,
-  } = useGetPaymentQuery(id, {
-    pollingInterval: ({ data, error }) =>
-      cancelled ||
-      (error && "status" in error && error.status === 401) ||
-      (data &&
-        (data.status === "PAID"
-          ? data.order_synced_at
-          : data.status !== "PENDING"))
-        ? 0
-        : 3000,
-  });
+  } = useGetPaymentQuery(
+    { id, verify: !cancelled },
+    {
+      pollingInterval: ({ data, error }) =>
+        cancelled ||
+        (error && "status" in error && error.status === 401) ||
+        (data &&
+          (data.status === "PAID"
+            ? data.order_synced_at
+            : data.status !== "PENDING"))
+          ? 0
+          : 3000,
+    },
+  );
   const paid = payment?.status === "PAID";
   const completed = paid && Boolean(payment.order_synced_at);
   const retry = payment && !paid && (cancelled || payment.status !== "PENDING");
@@ -650,9 +654,7 @@ function RootRoute() {
     <>
       <header>
         <div className="spread">
-          <Link className="brand" href="/">
-            Side A <span>Records</span>
-          </Link>
+          <StoreLogo />
           <div className="lock">
             <LockKeyhole size={16} />
             Secure checkout
@@ -668,7 +670,7 @@ function RootRoute() {
 
 export default function Home() {
   return (
-    <Suspense fallback={<main>Loading Side A Records…</main>}>
+    <Suspense fallback={<main>Loading storefront…</main>}>
       <RootRoute />
     </Suspense>
   );

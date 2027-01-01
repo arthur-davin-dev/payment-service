@@ -36,8 +36,9 @@ export const paymentApi = createApi({
       query: (id) => ({ url: `/${id}/cancel`, method: "POST" }),
     }),
 
-    getPayment: build.query<Payment, number>({
-      query: (id) => `/${id}`,
+    getPayment: build.query<Payment, { id: number; verify: boolean }>({
+      query: ({ id, verify }) =>
+        verify ? { url: `/${id}/check`, method: "POST" } : `/${id}`,
     }),
 
     getPaymentQr: build.query<string, number>({
